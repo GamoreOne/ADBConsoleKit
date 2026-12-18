@@ -69,13 +69,30 @@ jobs:
             LZ4_DIR="$ADB_DIR/external/lz4"
             MAKE_LZ4="$ADB_DIR/porting/scripts/make-lz4.sh"
             if [ -d "$LZ4_DIR" ] && [ -f "$MAKE_LZ4" ] && [ -f "$LZ4_DIR/build/cmake/CMakeLists.txt" ]; then
-              echo "Patching make-lz4.sh to use build/cmake..."
               sed -i '' 's|contrib/cmake_unofficial|build/cmake|g' "$MAKE_LZ4"
-              rm -rf "$ADB_DIR/output"
-              bash ./build.sh 2>&1 | tee -a build-sh.log
-            else
-              exit "$rc"
             fi
+
+            BROTLI_PROJ="$ADB_DIR/external/brotli/out/brotli.xcodeproj"
+            MAKE_BROTLI="$ADB_DIR/porting/scripts/make-brotli.sh"
+            if [ -d "$BROTLI_PROJ" ] && [ -f "$MAKE_BROTLI" ]; then
+              TARGETS=$(xcodebuild -list -project "$BROTLI_PROJ" 2>/dev/null | awk '/Targets:/{flag=1;next}/Build Configurations:/{flag=0}flag && NF{gsub(/^[ \t]+|[ \t]+$/,"");print}')
+              echo "brotli targets: $TARGETS"
+              for base in brotlidec brotlienc brotlicommon; do
+                if echo "$TARGETS" \vert{} grep -qx "${base}-static"; then
+                  REAL="${base}-static"
+                elif echo "$TARGETS" \vert{} grep -qx "$base"; then
+                  REAL="$base"
+                else
+                  REAL=$(echo "$TARGETS" \vert{} grep -E "^${base}" | head -n1 || true)
+                fi
+                if [ -n "$REAL" ]; then
+                  sed -i '' "s/${base}-static/${REAL}/g" "$MAKE_BROTLI"
+                fi
+              done
+            fi
+
+            rm -rf "$ADB_DIR/output"
+            bash ./build.sh 2>&1 | tee -a build-sh.log
           fi
 
       - name: Build unsigned IPA
