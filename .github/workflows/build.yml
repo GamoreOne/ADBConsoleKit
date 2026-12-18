@@ -1,3 +1,31 @@
+name: Build unsigned IPA (ADBConsoleKit)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 16.4 (if present)
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          if [ -d "/Applications/Xcode_16.4.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
       - name: Unpack zip
         id: unpack
         run: |
@@ -21,3 +49,70 @@
           PROJ_DIR=$(dirname "$YML")
           echo "Found project: $PROJ_DIR"
           echo "proj_dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Build libadb & generate Xcode project
+        working-directory: ${{ steps.unpack.outputs.proj_dir }}
+        run: |
+          set -euo pipefail
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Build unsigned IPA
+        working-directory: ${{ steps.unpack.outputs.proj_dir }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          set +e
+          xcodebuild \
+            -project ADBConsoleKit.xcodeproj \
+            -scheme ADBConsoleKit \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO \
+            build | tee build/xcodebuild.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          exit "$rc"
+
+      - name: Log tail to Summary on failure
+        if: failure()
+        run: |
+          PROJ_DIR="${{ steps.unpack.outputs.proj_dir }}"
+          {
+            echo "### xcodebuild log tail"
+            echo '```text'
+            tail -n 120 "$PROJ_DIR/build/xcodebuild.log" 2>/dev/null || echo "No log found"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Package IPA
+        working-directory: ${{ steps.unpack.outputs.proj_dir }}
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n1)
+          if [ -z "$APP" ]; then
+            echo "App not found"
+            find build -type d -name "*.app" || true
+            exit 1
+          fi
+          echo "Using app: $APP"
+          rm -rf Payload ADBConsoleKit-unsigned.ipa ADBConsoleKit.app.zip
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ADBConsoleKit-unsigned.ipa Payload
+          ls -lh ADBConsoleKit-unsigned.ipa
+          ditto -c -k --sequesterRsrc --keepParent "$APP" ADBConsoleKit.app.zip
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ADBConsoleKit-unsigned-ipa
+          path: |
+            ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit-unsigned.ipa
+            ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit.app.zip
+          if-no-files-found: error
+          retention-days: 14
