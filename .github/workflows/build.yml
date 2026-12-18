@@ -60,12 +60,33 @@ jobs:
           export PATH="/opt/homebrew/opt/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
           chmod +x build.sh
 
+          # Предварительно чиним скрипты adb-mobile на случай, если папка уже скачана/кэширована
           python3 - <<'PY'
           from pathlib import Path
 
-          p = Path("Dependencies/adb-mobile/porting/scripts/make-protobuf.sh")
-          if p.exists():
-              t = p.read_text()
+          scripts_dir = Path("Dependencies/adb-mobile/porting/scripts")
+          lz4_dir = Path("Dependencies/adb-mobile/external/lz4")
+
+          make_lz4 = scripts_dir / "make-lz4.sh"
+          if make_lz4.exists():
+              t = make_lz4.read_text()
+              if (lz4_dir / "build/cmake/CMakeLists.txt").exists() and "contrib/cmake_unofficial" in t:
+                  make_lz4.write_text(t.replace("contrib/cmake_unofficial", "build/cmake"))
+
+          make_brotli = scripts_dir / "make-brotli.sh"
+          if make_brotli.exists():
+              t = make_brotli.read_text()
+              if "brotlidec-static" in t:
+                  t = (
+                      t.replace("brotlidec-static", "brotlidec")
+                      .replace("brotlienc-static", "brotlienc")
+                      .replace("brotlicommon-static", "brotlicommon")
+                  )
+                  make_brotli.write_text(t)
+
+          make_pb = scripts_dir / "make-protobuf.sh"
+          if make_pb.exists():
+              t = make_pb.read_text()
               t = t.replace(
                   'git checkout "v$protoc_version"',
                   'git fetch --depth 1 origin "refs/tags/v$protoc_version:refs/tags/v$protoc_version" && git checkout -f "v$protoc_version" || true',
@@ -74,10 +95,54 @@ jobs:
                   "git checkout 20240722.0",
                   "git fetch --depth 1 origin refs/tags/20240722.0:refs/tags/20240722.0 && git checkout -f 20240722.0 || true",
               )
-              p.write_text(t)
+              make_pb.write_text(t)
           PY
 
+          set +e
           bash ./build.sh 2>&1 | tee build-sh.log
+          rc=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+
+          scripts_dir = Path("Dependencies/adb-mobile/porting/scripts")
+          lz4_dir = Path("Dependencies/adb-mobile/external/lz4")
+
+          make_lz4 = scripts_dir / "make-lz4.sh"
+          if make_lz4.exists():
+              t = make_lz4.read_text()
+              if (lz4_dir / "build/cmake/CMakeLists.txt").exists() and "contrib/cmake_unofficial" in t:
+                  make_lz4.write_text(t.replace("contrib/cmake_unofficial", "build/cmake"))
+
+          make_brotli = scripts_dir / "make-brotli.sh"
+          if make_brotli.exists():
+              t = make_brotli.read_text()
+              if "brotlidec-static" in t:
+                  t = (
+                      t.replace("brotlidec-static", "brotlidec")
+                      .replace("brotlienc-static", "brotlienc")
+                      .replace("brotlicommon-static", "brotlicommon")
+                  )
+                  make_brotli.write_text(t)
+
+          make_pb = scripts_dir / "make-protobuf.sh"
+          if make_pb.exists():
+              t = make_pb.read_text()
+              t = t.replace(
+                  'git checkout "v$protoc_version"',
+                  'git fetch --depth 1 origin "refs/tags/v$protoc_version:refs/tags/v$protoc_version" && git checkout -f "v$protoc_version" || true',
+              )
+              t = t.replace(
+                  "git checkout 20240722.0",
+                  "git fetch --depth 1 origin refs/tags/20240722.0:refs/tags/20240722.0 && git checkout -f 20240722.0 || true",
+              )
+              make_pb.write_text(t)
+          PY
+            rm -rf Dependencies/adb-mobile/output
+            bash ./build.sh 2>&1 | tee -a build-sh.log
+          fi
 
       - name: Build unsigned IPA
         working-directory: ${{ steps.unpack.outputs.proj_dir }}
