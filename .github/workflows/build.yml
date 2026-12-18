@@ -55,12 +55,12 @@ jobs:
         env:
           CMAKE_POLICY_VERSION_MINIMUM: "3.5"
           CMAKE_ARGS: "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
-          PATH: "/opt/homebrew/opt/go/bin:/opt/homebrew/bin:$PATH"
         run: |
           set -euo pipefail
+          export PATH="/opt/homebrew/opt/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
           chmod +x build.sh
           set +e
-          ./build.sh 2>&1 | tee build-sh.log
+          bash ./build.sh 2>&1 | tee build-sh.log
           rc=${PIPESTATUS[0]}
           set -e
 
@@ -72,7 +72,7 @@ jobs:
               echo "Patching make-lz4.sh to use build/cmake..."
               sed -i '' 's|contrib/cmake_unofficial|build/cmake|g' "$MAKE_LZ4"
               rm -rf "$ADB_DIR/output"
-              ./build.sh 2>&1 | tee -a build-sh.log
+              bash ./build.sh 2>&1 | tee -a build-sh.log
             else
               exit "$rc"
             fi
@@ -82,6 +82,7 @@ jobs:
         working-directory: ${{ steps.unpack.outputs.proj_dir }}
         run: |
           set -euo pipefail
+          export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
           mkdir -p build
           set +e
           xcodebuild \
@@ -141,4 +142,3 @@ jobs:
             ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit.app.zip
           if-no-files-found: error
           retention-days: 14
-          
