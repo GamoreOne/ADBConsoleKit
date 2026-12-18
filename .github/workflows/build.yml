@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Select Xcode 16.4 (if present)
         run: |
@@ -52,9 +52,20 @@ jobs:
 
       - name: Build libadb & generate Xcode project
         working-directory: ${{ steps.unpack.outputs.proj_dir }}
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+          CMAKE_ARGS: "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
         run: |
           set -euo pipefail
           chmod +x build.sh
+          LZ4_CMAKE="Dependencies/adb-mobile/external/lz4/contrib/cmake_unofficial"
+          if [ -d "Dependencies/adb-mobile/external/lz4" ] && [ ! -f "$LZ4_CMAKE/CMakeLists.txt" ]; then
+            echo "Fixing lz4 cmake path..."
+            mkdir -p "$LZ4_CMAKE"
+            if [ -f "Dependencies/adb-mobile/external/lz4/build/cmake/CMakeLists.txt" ]; then
+              cp -R Dependencies/adb-mobile/external/lz4/build/cmake/* "$LZ4_CMAKE/"
+            fi
+          fi
           ./build.sh
 
       - name: Build unsigned IPA
@@ -84,35 +95,3 @@ jobs:
           PROJ_DIR="${{ steps.unpack.outputs.proj_dir }}"
           {
             echo "### xcodebuild log tail"
-            echo '```text'
-            tail -n 120 "$PROJ_DIR/build/xcodebuild.log" 2>/dev/null || echo "No log found"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Package IPA
-        working-directory: ${{ steps.unpack.outputs.proj_dir }}
-        run: |
-          set -euo pipefail
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n1)
-          if [ -z "$APP" ]; then
-            echo "App not found"
-            find build -type d -name "*.app" || true
-            exit 1
-          fi
-          echo "Using app: $APP"
-          rm -rf Payload ADBConsoleKit-unsigned.ipa ADBConsoleKit.app.zip
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -qry ADBConsoleKit-unsigned.ipa Payload
-          ls -lh ADBConsoleKit-unsigned.ipa
-          ditto -c -k --sequesterRsrc --keepParent "$APP" ADBConsoleKit.app.zip
-
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ADBConsoleKit-unsigned-ipa
-          path: |
-            ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit-unsigned.ipa
-            ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit.app.zip
-          if-no-files-found: error
-          retention-days: 14
