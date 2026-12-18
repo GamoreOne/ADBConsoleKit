@@ -68,16 +68,9 @@ jobs:
             ADB_DIR="Dependencies/adb-mobile"
             LZ4_DIR="$ADB_DIR/external/lz4"
             MAKE_LZ4="$ADB_DIR/porting/scripts/make-lz4.sh"
-            if [ -d "$LZ4_DIR" ] && [ -f "$MAKE_LZ4" ]; then
-              echo "Patching make-lz4.sh and lz4 CMake directory..."
-              if [ -f "$LZ4_DIR/build/cmake/CMakeLists.txt" ]; then
-                python3 - <<'PY'
-from pathlib import Path
-p = Path("Dependencies/adb-mobile/porting/scripts/make-lz4.sh")
-s = p.read_text()
-p.write_text(s.replace("contrib/cmake_unofficial", "build/cmake"))
-PY
-              fi
+            if [ -d "$LZ4_DIR" ] && [ -f "$MAKE_LZ4" ] && [ -f "$LZ4_DIR/build/cmake/CMakeLists.txt" ]; then
+              echo "Patching make-lz4.sh to use build/cmake..."
+              sed -i '' 's|contrib/cmake_unofficial|build/cmake|g' "$MAKE_LZ4"
               rm -rf "$ADB_DIR/output"
               ./build.sh 2>&1 | tee -a build-sh.log
             else
@@ -148,3 +141,4 @@ PY
             ${{ steps.unpack.outputs.proj_dir }}/ADBConsoleKit.app.zip
           if-no-files-found: error
           retention-days: 14
+          
