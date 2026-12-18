@@ -59,41 +59,25 @@ jobs:
           set -euo pipefail
           export PATH="/opt/homebrew/opt/go/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
           chmod +x build.sh
-          set +e
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("Dependencies/adb-mobile/porting/scripts/make-protobuf.sh")
+          if p.exists():
+              t = p.read_text()
+              t = t.replace(
+                  'git checkout "v$protoc_version"',
+                  'git fetch --depth 1 origin "refs/tags/v$protoc_version:refs/tags/v$protoc_version" && git checkout -f "v$protoc_version" || true',
+              )
+              t = t.replace(
+                  "git checkout 20240722.0",
+                  "git fetch --depth 1 origin refs/tags/20240722.0:refs/tags/20240722.0 && git checkout -f 20240722.0 || true",
+              )
+              p.write_text(t)
+          PY
+
           bash ./build.sh 2>&1 | tee build-sh.log
-          rc=${PIPESTATUS[0]}
-          set -e
-
-          if [ "$rc" -ne 0 ]; then
-            ADB_DIR="Dependencies/adb-mobile"
-            LZ4_DIR="$ADB_DIR/external/lz4"
-            MAKE_LZ4="$ADB_DIR/porting/scripts/make-lz4.sh"
-            if [ -d "$LZ4_DIR" ] && [ -f "$MAKE_LZ4" ] && [ -f "$LZ4_DIR/build/cmake/CMakeLists.txt" ]; then
-              sed -i '' 's|contrib/cmake_unofficial|build/cmake|g' "$MAKE_LZ4"
-            fi
-
-            BROTLI_PROJ="$ADB_DIR/external/brotli/out/brotli.xcodeproj"
-            MAKE_BROTLI="$ADB_DIR/porting/scripts/make-brotli.sh"
-            if [ -d "$BROTLI_PROJ" ] && [ -f "$MAKE_BROTLI" ]; then
-              TARGETS=$(xcodebuild -list -project "$BROTLI_PROJ" 2>/dev/null | awk '/Targets:/{flag=1;next}/Build Configurations:/{flag=0}flag && NF{gsub(/^[ \t]+|[ \t]+$/,"");print}')
-              echo "brotli targets: $TARGETS"
-              for base in brotlidec brotlienc brotlicommon; do
-                if echo "$TARGETS" \vert{} grep -qx "${base}-static"; then
-                  REAL="${base}-static"
-                elif echo "$TARGETS" \vert{} grep -qx "$base"; then
-                  REAL="$base"
-                else
-                  REAL=$(echo "$TARGETS" \vert{} grep -E "^${base}" | head -n1 || true)
-                fi
-                if [ -n "$REAL" ]; then
-                  sed -i '' "s/${base}-static/${REAL}/g" "$MAKE_BROTLI"
-                fi
-              done
-            fi
-
-            rm -rf "$ADB_DIR/output"
-            bash ./build.sh 2>&1 | tee -a build-sh.log
-          fi
 
       - name: Build unsigned IPA
         working-directory: ${{ steps.unpack.outputs.proj_dir }}
